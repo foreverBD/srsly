@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mini Dr. Driving</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background: #222;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #game-container {
+            position: relative;
+            width: 400px;
+            height: 600px;
+            background: #333;
+            border: 4px solid #555;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            background: #444;
+        }
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 15px;
+        }
+        .stats {
+            display: flex;
+            justify-content: space-between;
+            color: white;
+            font-size: 18px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+        }
+        .controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            pointer-events: auto;
+            margin-bottom: 10px;
+        }
+        .pedals {
+            display: flex;
+            gap: 15px;
+        }
+        .btn {
+            width: 60px;
+            height: 90px;
+            background: #555;
+            border: 3px solid #fff;
+            border-radius: 8px;
+            color: white;
+            font-weight: bold;
+            display: flex;
+            justify-center: center;
+            align-items: center;
+            display: flex;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 5px #333;
+        }
+        .btn:active {
+            box-shadow: 0 2px #333;
+            transform: translateY(3px);
+        }
+        #brake { background: #b22222; }
+        #gas { background: #228b22; }
+        
+        /* Steering Wheel */
+        .wheel-container {
+            width: 100px;
+            height: 100px;
+            position: relative;
+        }
+        #wheel {
+            width: 100%;
+            height: 100%;
+            border: 8px solid #666;
+            border-radius: 50%;
+            position: relative;
+            transition: transform 0.1s linear;
+            background: radial-gradient(circle, transparent 40%, #444 41%);
+        }
+        #wheel::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 50%;
+            width: 8px; height: 100%;
+            background: #666;
+            transform: translateX(-50%);
+        }
+        #wheel::after {
+            content: '';
+            position: absolute;
+            top: 50%; left: 0;
+            width: 100%; height: 8px;
+            background: #666;
+            transform: translateY(-50%);
+        }
+
+        /* Screen Overlays */
+        .screen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            text-align: center;
+            z-index: 10;
+        }
+        .screen h1 { color: #f39c12; margin-bottom: 10px; }
+        .screen p { margin: 5px 0 20px 0; color: #ccc; }
+        .start-btn {
+            padding: 12px 30px;
+            font-size: 18px;
+            background: #f39c12;
+            border: none;
+            border-radius: 5px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas" width="400" height="600"></canvas>
+    
+    <!-- UI Layer -->
+    <div class="ui-layer">
+        <div class="stats">
+            <div id="score-display">Distance: 0m</div>
+            <div id="speed-display">0 km/h</div>
+        </div>
+        
+        <div class="controls">
+            <!-- Steering Info / Visual Wheel -->
+            <div class="wheel-container">
+                <div id="wheel"></div>
+            </div>
+            
+            <!-- Pedals -->
+            <div class="pedals">
+                <div id="brake" class="btn">BRAKE</div>
+                <div id="gas" class="btn">GAS</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Start Screen -->
+    <div id="start-screen" class="screen">
+        <h1>DR. DRIVING</h1>
+        <p>Drive carefully. Avoid collisions!</p>
+        <p style="font-size: 13px; color: #888;">Controls: Left/Right Arrow keys to steer.<br>Up/Down Arrows (or Gas/Brake buttons) to move.</p>
+        <button class="start-btn" onclick="startGame()">START MISSION</button>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="game-over-screen" class="screen hidden">
+        <h1 style="color: #e74c3c;">MISSION FAILED</h1>
+        <p id="final-score">Distance covered: 0m</p>
+        <button class="start-btn" onclick="startGame()">TRY AGAIN</button>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // UI Elements
+    const scoreDisplay = document.getElementById('score-display');
+    const speedDisplay = document.getElementById('speed-display');
+    const startScreen = document.getElementById('start-screen');
+    const gameOverScreen = document.getElementById('game-over-screen');
+    const finalScore = document.getElementById('final-score');
+    const wheel = document.getElementById('wheel');
+
+    // Game Variables
+    let gameRunning = false;
+    let score = 0;
+    let speed = 0;
+    let maxSpeed = 8;
+    let roadOffset = 0;
+    
+    // Inputs
+    let keys = {};
+    let isGasPressed = false;
+    let isBrakePressed = false;
+
+    // Player Car
+    const player = {
+        x: 180,
+        y: 450,
+        width: 35,
+        height: 65,
+        targetAngle: 0,
+        currentAngle: 0
+    };
+
+    // Traffic Cars
+    let traffic = [];
+    const laneX = [65, 145, 225, 305]; // 4 Lanes
+    const carColors = ['#e74c3c', '#3498db', '#9b59b6', '#f1c40f', '#1abc9c'];
+
+    // Event Listeners for Keyboard
+    window.addEventListener('keydown', (e) => keys[e.code] = true);
+    window.addEventListener('keyup', (e) => keys[e.code] = false);
+
+    // Mouse/Touch Event Listeners for Pedals
+    const gasBtn = document.getElementById('gas');
+    const brakeBtn = document.getElementById('brake');
+
+    const setGas = (val) => isGasPressed = val;
+    const setBrake = (val) => isBrakePressed = val;
+
+    gasBtn.addEventListener('mousedown', () => setGas(true));
+    gasBtn.addEventListener('mouseup', () => setGas(false));
+    gasBtn.addEventListener('touchstart', (e) => { e.preventDefault(); setGas(true); });
+    gasBtn.addEventListener('touchend', () => setGas(false));
+
+    brakeBtn.addEventListener('mousedown', () => setBrake(true));
+    brakeBtn.addEventListener('mouseup', () => setBrake(false));
+    brakeBtn.addEventListener('touchstart', (e) => { e.preventDefault(); setBrake(true); });
+    brakeBtn.addEventListener('touchend', () => setBrake(false));
+
+    function startGame() {
+        startScreen.classList.add('hidden');
+        gameOverScreen.classList.add('hidden');
+        
+        // Reset variables
+        player.x = 180;
+        player.targetAngle = 0;
+        player.currentAngle = 0;
+        speed = 0;
+        score = 0;
+        traffic = [];
+        gameRunning = true;
+        
+        // Spawn initial traffic
+        spawnTraffic();
+        spawnTraffic();
+        
+        requestAnimationFrame(gameLoop);
+    }
+
+    function spawnTraffic() {
+        let lane = Math.floor(Math.random() * 4);
+        let y = -100 - (Math.random() * 200);
+        
+        // Prevent immediate overlapping spawning
+        if (traffic.length > 0) {
+            const lastCar = traffic[traffic.length - 1];
+            if (Math.abs(lastCar.y - y) < 150 && lastCar.lane === lane) {
+                y -= 150;
+            }
+        }
+
+        traffic.push({
+            x: laneX[lane],
+            y: y,
+            width: 35,
+            height: 65,
+            speed: 2 + Math.random() * 2,
+            color: carColors[Math.floor(Math.random() * carColors.length)],
+            lane: lane
+        });
+    }
+
+    function checkCollision(rect1, rect2) {
+        return rect1.x < rect2.x + rect2.width &&
+               rect1.x + rect1.width > rect2.x &&
+               rect1.y < rect2.y + rect2.height &&
+               rect1.y + rect1.height > rect2.y;
+    }
+
+    function gameOver() {
+        gameRunning = false;
+        gameOverScreen.classList.remove('hidden');
+        finalScore.innerText = `Distance covered: ${Math.floor(score)}m`;
+    }
+
+    // Main Game Loop
+    function gameLoop() {
+        if (!gameRunning) return;
+
+        updatePhysics();
+        drawEverything();
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    function updatePhysics() {
+        // Handle Acceleration / Braking
+        if (keys['ArrowUp'] || isGasPressed) {
+            if (speed < maxSpeed) speed += 0.1;
+        } else if (keys['ArrowDown'] || isBrakePressed) {
+            if (speed > 0) speed -= 0.2;
+        } else {
+            if (speed > 0) speed -= 0.05; // Friction
+        }
+        if (speed < 0) speed = 0;
+
+        // Handle Steering
+        let steeringFactor = 0;
+        if (keys['ArrowLeft']) {
+            steeringFactor = -1;
+            player.targetAngle = -25;
+        } else if (keys['ArrowRight']) {
+            steeringFactor = 1;
+            player.targetAngle = 25;
+        } else {
+            player.targetAngle = 0;
+        }
+
+        // Smooth steering wheel visual and actual movement
+        player.currentAngle += (player.targetAngle - player.currentAngle) * 0.2;
+        wheel.style.transform = `rotate(${player.currentAngle * 3}deg)`;
+
+        // Move Player based on steering and current forward speed
+        if (speed > 0.5) {
+            player.x += steeringFactor * (speed * 0.4);
+        }
+
+        // Boundary collision (Stay on road)
+        if (player.x < 45) player.x = 45;
+        if (player.x > 320) player.x = 320;
+
+        // Track Score (Distance)
+        score += speed * 0.05;
+        scoreDisplay.innerText = `Distance: ${Math.floor(score)}m`;
+        speedDisplay.innerText = `${Math.floor(speed * 15)} km/h`;
+
+        // Move Environment/Road
+        roadOffset += speed;
+        if (roadOffset > 40) roadOffset = 0;
+
+        // Process Traffic
+        for (let i = traffic.length - 1; i >= 0; i--) {
+            let tCar = traffic[i];
+            
+            // Traffic moves relative to player speed
+            tCar.y += speed - tCar.speed;
+
+            // Collision check
+            if (checkCollision(player, tCar)) {
+                gameOver();
+            }
+
+            // Remove off-screen traffic cars
+            if (tCar.y > 650) {
+                traffic.splice(i, 1);
+            }
+        }
+
+        // Keep traffic populated
+        if (traffic.length < 4 && Math.random() < 0.02) {
+            spawnTraffic();
+        }
+    }
+
+    function drawEverything() {
+        // Clear Screen
+        ctx.fillStyle = '#555';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Draw Road Shoulders/Sidewalks
+        ctx.fillStyle = '#2e7d32'; // Green grass
+        ctx.fillRect(0, 0, 40, canvas.height);
+        ctx.fillRect(360, 0, 40, canvas.height);
+
+        ctx.fillStyle = '#7f8c8d'; // Curbs
+        ctx.fillRect(35, 0, 5, canvas.height);
+        ctx.fillRect(360, 0, 5, canvas.height);
+
+        // Draw Lanes (Moving Dash Lines)
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([20, 20]);
+        ctx.lineDashOffset = -roadOffset;
+
+        // 3 lane dividers for 4 lanes
+        for (let i = 1; i <= 3; i++) {
+            ctx.beginPath();
+            ctx.moveTo(40 + i * 80, 0);
+            ctx.lineTo(40 + i * 80, canvas.height);
+            ctx.stroke();
+        }
+        ctx.setLineDash([]); // Reset line dash
+
+        // Draw Traffic Cars
+        traffic.forEach(tCar => {
+            ctx.fillStyle = tCar.color;
+            ctx.fillRect(tCar.x, tCar.y, tCar.width, tCar.height);
+            
+            // Windows
+            ctx.fillStyle = '#222';
+            ctx.fillRect(tCar.x + 4, tCar.y + 12, tCar.width - 8, 12); // Front
+            ctx.fillRect(tCar.x + 4, tCar.y + 42, tCar.width - 8, 8);  // Back
+            
+            // Headlights
+            ctx.fillStyle = '#f1c40f';
+            ctx.fillRect(tCar.x + 4, tCar.y + tCar.height - 4, 6, 4);
+            ctx.fillRect(tCar.x + tCar.width - 10, tCar.y + tCar.height - 4, 6, 4);
+        });
+
+        // Draw Player Car
+        ctx.save();
+        ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
+        // Slightly tilt the body visual while turning
+        ctx.rotate((player.currentAngle * Math.PI) / 180 * 0.3); 
+        
+        // Car Body
+        ctx.fillStyle = '#e67e22'; // Dr Driving signature orange-ish vibe
+        ctx.fillRect(-player.width / 2, -player.height / 2, player.width, player.height);
+
+        // Car Windows
+        ctx.fillStyle = '#dff9fb';
+        ctx.fillRect(-player.width / 2 + 4, -player.height / 2 + 12, player.width - 8, 12); // Front windshield
+        ctx.fillRect(-player.width / 2 + 4, -player.height / 2 + 40, player.width - 8, 8);  // Rear window
+
+        // Headlights (Top because driving upwards)
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(-player.width / 2 + 4, -player.height / 2, 6, 4);
+        ctx.fillRect(player.width / 2 - 10, -player.height / 2, 6, 4);
+
+        ctx.restore();
+    }
+</script>
+
+</body>
+</html>
